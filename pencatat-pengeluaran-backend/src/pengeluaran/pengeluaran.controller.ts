@@ -9,8 +9,10 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { CreatePengeluaranDto } from './dto/create-pengeluaran.dto';
+import { FilterPengeluaranDto } from './dto/filter-pengeluaran.dto';
 import { UpdatePengeluaranDto } from './dto/update-pengeluaran.dto';
 import { PengeluaranService } from './pengeluaran.service';
 
@@ -25,8 +27,13 @@ export class PengeluaranController {
   }
 
   @Get()
-  findAll() {
-    return this.pengeluaranService.findAll();
+  findAll(@Query() filter: FilterPengeluaranDto) {
+    return this.pengeluaranService.findAll(filter);
+  }
+
+  @Get('statistik')
+  getStatistik(@Query() filter: FilterPengeluaranDto) {
+    return this.pengeluaranService.getStatistik(filter);
   }
 
   @Get(':id')
@@ -44,7 +51,7 @@ export class PengeluaranController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id', ParseIntPipe) id: number): void {
-    this.pengeluaranService.remove(id);
+  async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    await this.pengeluaranService.remove(id);
   }
 }

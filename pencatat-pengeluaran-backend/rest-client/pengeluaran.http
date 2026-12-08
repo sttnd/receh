@@ -1,9 +1,15 @@
 @baseUrl = http://localhost:3000
-@id = 6
+@id = 2
 @bulan = 2026-11
 
 ### GET - seluruh transaksi
 GET {{baseUrl}}/pengeluaran
+
+### GET - filter transaksi (query lanjutan where)
+GET {{baseUrl}}/pengeluaran?kategori=Makanan&bulan={{bulan}}
+
+### GET - statistik transaksi (query lanjutan count & aggregate)
+GET {{baseUrl}}/pengeluaran/statistik?bulan={{bulan}}
 
 ### POST - tambah transaksi
 POST {{baseUrl}}/pengeluaran

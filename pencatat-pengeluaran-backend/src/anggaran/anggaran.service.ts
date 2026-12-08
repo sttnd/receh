@@ -1,17 +1,25 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { Anggaran } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
 import { SimpanAnggaranDto } from './dto/simpan-anggaran.dto';
-import { Anggaran } from './entities/anggaran.entity';
 
 @Injectable()
 export class AnggaranService {
-  private readonly data: Anggaran[] = [];
+  constructor(private readonly prisma: PrismaService) {}
 
-  findOne(bulan: string): Anggaran | { bulan: string; configured: false } {
+  async findOne(
+    bulan: string,
+  ): Promise<Anggaran | { bulan: string; configured: false }> {
     this.validateMonth(bulan);
-    return this.data.find((item) => item.bulan === bulan) ?? { bulan, configured: false };
+
+    const anggaran = await this.prisma.anggaran.findUnique({
+      where: { bulan },
+    });
+
+    return anggaran ?? { bulan, configured: false };
   }
 
-  save(bulan: string, dto: SimpanAnggaranDto): Anggaran {
+  async save(bulan: string, dto: SimpanAnggaranDto): Promise<Anggaran> {
     this.validateMonth(bulan);
 
     const totalAlokasi = dto.pokok + dto.nabung + dto.belanja;
@@ -21,20 +29,22 @@ export class AnggaranService {
       );
     }
 
-    const anggaran: Anggaran = {
-      bulan,
-      ...dto,
-      updatedAt: new Date(),
-    };
-
-    const index = this.data.findIndex((item) => item.bulan === bulan);
-    if (index === -1) {
-      this.data.push(anggaran);
-    } else {
-      this.data[index] = anggaran;
-    }
-
-    return anggaran;
+    return this.prisma.anggaran.upsert({
+      where: { bulan },
+      update: {
+        totalBulanan: dto.totalBulanan,
+        pokok: dto.pokok,
+        nabung: dto.nabung,
+        belanja: dto.belanja,
+      },
+      create: {
+        bulan,
+        totalBulanan: dto.totalBulanan,
+        pokok: dto.pokok,
+        nabung: dto.nabung,
+        belanja: dto.belanja,
+      },
+    });
   }
 
   private validateMonth(bulan: string): void {

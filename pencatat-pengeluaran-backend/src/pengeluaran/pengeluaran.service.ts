@@ -3,76 +3,78 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Pengeluaran, Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
 import { CreatePengeluaranDto } from './dto/create-pengeluaran.dto';
+import { FilterPengeluaranDto } from './dto/filter-pengeluaran.dto';
 import { UpdatePengeluaranDto } from './dto/update-pengeluaran.dto';
-import { Pengeluaran } from './entities/pengeluaran.entity';
 
 @Injectable()
 export class PengeluaranService {
-  // Penyimpanan sementara di memori sesuai ketentuan tugas.
-  private readonly data: Pengeluaran[] = [
-    {
-      id: 1,
-      keterangan: 'Belanja kebutuhan dapur',
-      kategori: 'Makanan',
-      posAnggaran: 'Pokok',
-      sumberDana: 'Tunai',
-      nominal: 85000,
-      tanggal: '2026-11-20',
-      createdAt: new Date('2026-11-20T08:00:00.000Z'),
-    },
-    {
-      id: 2,
-      keterangan: 'Isi bensin motor',
-      kategori: 'Transportasi',
-      posAnggaran: 'Pokok',
-      sumberDana: 'GoPay',
-      nominal: 30000,
-      tanggal: '2026-11-21',
-      createdAt: new Date('2026-11-21T08:00:00.000Z'),
-    },
-    {
-      id: 3,
-      keterangan: 'Bayar paket internet',
-      kategori: 'Tagihan',
-      posAnggaran: 'Pokok',
-      sumberDana: 'Rekening Bank',
-      nominal: 65000,
-      tanggal: '2026-11-22',
-      createdAt: new Date('2026-11-22T08:00:00.000Z'),
-    },
-    {
-      id: 4,
-      keterangan: 'Kopi dan camilan',
-      kategori: 'Hiburan',
-      posAnggaran: 'Belanja',
-      sumberDana: 'DANA',
-      nominal: 28000,
-      tanggal: '2026-11-22',
-      createdAt: new Date('2026-11-22T10:00:00.000Z'),
-    },
-    {
-      id: 5,
-      keterangan: 'Makan siang',
-      kategori: 'Makanan',
-      posAnggaran: 'Pokok',
-      sumberDana: 'Tunai',
-      nominal: 22000,
-      tanggal: '2026-11-23',
-      createdAt: new Date('2026-11-23T05:00:00.000Z'),
-    },
-  ];
+  constructor(private readonly prisma: PrismaService) {}
 
-  private nextId = 6;
-
-  findAll(): Pengeluaran[] {
-    return [...this.data].sort((a, b) => {
-      return b.tanggal.localeCompare(a.tanggal) || b.id - a.id;
+  async findAll(filter?: FilterPengeluaranDto): Promise<Pengeluaran[]> {
+    return this.prisma.pengeluaran.findMany({
+      where: this.buildWhereClause(filter),
+      orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
     });
   }
 
-  findOne(id: number): Pengeluaran {
-    const pengeluaran = this.data.find((item) => item.id === id);
+  async getStatistik(filter?: FilterPengeluaranDto) {
+    const where = this.buildWhereClause(filter);
+
+    const [totalTransaksi, aggregate, perKategori, perPosAnggaran] =
+      await Promise.all([
+        this.prisma.pengeluaran.count({ where }),
+        this.prisma.pengeluaran.aggregate({
+          where,
+          _sum: { nominal: true },
+          _avg: { nominal: true },
+          _max: { nominal: true },
+          _min: { nominal: true },
+        }),
+        this.prisma.pengeluaran.groupBy({
+          by: ['kategori'],
+          where,
+          _count: { _all: true },
+          _sum: { nominal: true },
+          orderBy: { _sum: { nominal: 'desc' } },
+        }),
+        this.prisma.pengeluaran.groupBy({
+          by: ['posAnggaran'],
+          where,
+          _count: { _all: true },
+          _sum: { nominal: true },
+          orderBy: { _sum: { nominal: 'desc' } },
+        }),
+      ]);
+
+    return {
+      filter: filter ?? {},
+      totalTransaksi,
+      totalNominal: aggregate._sum.nominal ?? 0,
+      rataRataNominal: aggregate._avg.nominal
+        ? Math.round(aggregate._avg.nominal)
+        : 0,
+      nominalTertinggi: aggregate._max.nominal ?? 0,
+      nominalTerendah: aggregate._min.nominal ?? 0,
+      perKategori: perKategori.map((item) => ({
+        kategori: item.kategori,
+        jumlahTransaksi: item._count._all,
+        totalNominal: item._sum.nominal ?? 0,
+      })),
+      perPosAnggaran: perPosAnggaran.map((item) => ({
+        posAnggaran: item.posAnggaran,
+        jumlahTransaksi: item._count._all,
+        totalNominal: item._sum.nominal ?? 0,
+      })),
+    };
+  }
+
+  async findOne(id: number): Promise<Pengeluaran> {
+    const pengeluaran = await this.prisma.pengeluaran.findUnique({
+      where: { id },
+    });
 
     if (!pengeluaran) {
       throw new NotFoundException(`Pengeluaran dengan ID ${id} tidak ditemukan.`);
@@ -81,65 +83,101 @@ export class PengeluaranService {
     return pengeluaran;
   }
 
-  create(dto: CreatePengeluaranDto): Pengeluaran {
-    this.ensureNotDuplicate(dto);
-
-    const pengeluaran: Pengeluaran = {
-      id: this.nextId++,
+  async create(dto: CreatePengeluaranDto): Promise<Pengeluaran> {
+    const normalizedData = {
       ...dto,
-      createdAt: new Date(),
+      keterangan: dto.keterangan.trim(),
     };
 
-    this.data.push(pengeluaran);
-    return pengeluaran;
+    await this.ensureNotDuplicate(normalizedData);
+
+    return this.prisma.pengeluaran.create({
+      data: normalizedData,
+    });
   }
 
-  update(id: number, dto: UpdatePengeluaranDto): Pengeluaran {
-    const index = this.data.findIndex((item) => item.id === id);
-
-    if (index === -1) {
-      throw new NotFoundException(`Pengeluaran dengan ID ${id} tidak ditemukan.`);
-    }
-
-    const updatedData = {
-      ...this.data[index],
+  async update(id: number, dto: UpdatePengeluaranDto): Promise<Pengeluaran> {
+    const existing = await this.findOne(id);
+    const normalizedDto: UpdatePengeluaranDto = {
       ...dto,
+      ...(dto.keterangan !== undefined
+        ? { keterangan: dto.keterangan.trim() }
+        : {}),
     };
 
-    this.ensureNotDuplicate(updatedData, id);
-    this.data[index] = updatedData;
+    const merged = {
+      ...existing,
+      ...normalizedDto,
+    };
 
-    return updatedData;
+    await this.ensureNotDuplicate(merged, id);
+
+    return this.prisma.pengeluaran.update({
+      where: { id },
+      data: normalizedDto,
+    });
   }
 
-  remove(id: number): Pengeluaran {
-    const index = this.data.findIndex((item) => item.id === id);
+  async remove(id: number): Promise<Pengeluaran> {
+    await this.findOne(id);
 
-    if (index === -1) {
-      throw new NotFoundException(`Pengeluaran dengan ID ${id} tidak ditemukan.`);
+    return this.prisma.pengeluaran.delete({
+      where: { id },
+    });
+  }
+
+  private buildWhereClause(
+    filter?: FilterPengeluaranDto,
+  ): Prisma.PengeluaranWhereInput {
+    if (!filter) {
+      return {};
     }
 
-    const [deleted] = this.data.splice(index, 1);
-    return deleted;
+    const where: Prisma.PengeluaranWhereInput = {};
+
+    if (filter.kategori) {
+      where.kategori = filter.kategori;
+    }
+    if (filter.posAnggaran) {
+      where.posAnggaran = filter.posAnggaran;
+    }
+    if (filter.sumberDana) {
+      where.sumberDana = filter.sumberDana;
+    }
+    if (filter.bulan) {
+      where.tanggal = { startsWith: `${filter.bulan}-` };
+    }
+    if (filter.search?.trim()) {
+      where.keterangan = {
+        contains: filter.search.trim(),
+        mode: 'insensitive',
+      };
+    }
+
+    return where;
   }
 
-  private ensureNotDuplicate(
+  private async ensureNotDuplicate(
     candidate: Partial<Pengeluaran>,
     excludedId?: number,
-  ): void {
-    const isDuplicate = this.data.some(
-      (item) =>
-        item.id !== excludedId &&
-        item.keterangan.trim().toLowerCase() ===
-          candidate.keterangan?.trim().toLowerCase() &&
-        item.kategori === candidate.kategori &&
-        item.posAnggaran === candidate.posAnggaran &&
-        item.sumberDana === candidate.sumberDana &&
-        item.nominal === candidate.nominal &&
-        item.tanggal === candidate.tanggal,
-    );
+  ): Promise<void> {
+    const duplicate = await this.prisma.pengeluaran.findFirst({
+      where: {
+        ...(excludedId !== undefined ? { id: { not: excludedId } } : {}),
+        keterangan: {
+          equals: candidate.keterangan?.trim() ?? '',
+          mode: 'insensitive',
+        },
+        kategori: candidate.kategori,
+        posAnggaran: candidate.posAnggaran,
+        sumberDana: candidate.sumberDana,
+        nominal: candidate.nominal,
+        tanggal: candidate.tanggal,
+      },
+      select: { id: true },
+    });
 
-    if (isDuplicate) {
+    if (duplicate) {
       throw new ConflictException(
         'Transaksi dengan detail yang sama sudah ada pada tanggal tersebut.',
       );

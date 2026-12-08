@@ -1,0 +1,29 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Pengeluaran {
+  id          Int      @id @default(autoincrement())
+  keterangan  String   @db.VarChar(100)
+  kategori    String   @db.VarChar(50)
+  posAnggaran String   @db.VarChar(30)
+  sumberDana  String   @db.VarChar(50)
+  nominal     Float
+  tanggal     String   @db.VarChar(10)
+  createdAt   DateTime @default(now())
+}
+
+model Anggaran {
+  id           Int      @id @default(autoincrement())
+  bulan        String   @unique @db.VarChar(7)
+  totalBulanan Int
+  pokok        Int
+  nabung       Int
+  belanja      Int
+  updatedAt    DateTime @updatedAt
+}
